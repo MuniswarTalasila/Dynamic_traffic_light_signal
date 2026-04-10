@@ -1,0 +1,25 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ML Models
+yolov8n.pt
+*.pt
+
+# Simulation artifacts
+dynamic_routes.rou.xml
+*.rou.alt.xml
+
+# IDEs
+.vscode/
+.idea/
+
+# OS files
+Thumbs.db
+Desktop.ini
+
+# Node modules
+node_modules/
+dist/
+build/
