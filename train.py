@@ -110,7 +110,7 @@ def run_mode_original(env):
                 if mtt > 0: mtt_history.append(mtt)
                 if awt > 0: awt_history.append(awt)
                 
-                td = get_traci_densities()
+                td, _ = get_traci_densities()
                 for lane in ["N", "S", "E", "W"]:
                     density_history[lane].append(td[lane])
         

@@ -22,9 +22,9 @@ import traci
 
 TL_ID = "center"
 MIN_GREEN = 5
-MAX_GREEN = 30
+MAX_GREEN = 60
 YELLOW = 3
-EMERGENCY_HOLD = 8
+EMERGENCY_HOLD = 10
 
 # -------------------- WEB SERVER --------------------
 app = Flask(__name__)
@@ -50,7 +50,7 @@ class VisionAgent:
 
         self.emergency_lower = np.array([90, 80, 50]) # Broader Blue range
         self.emergency_upper = np.array([140, 255, 255])
-        self.emergency_threshold = 800  # require significant blue pixels - avoids false positives
+        self.emergency_threshold = 20  # increased sensitivity per reference
 
         self.sct = mss.mss()
         self.window_rect = None
@@ -205,6 +205,7 @@ def get_traci_densities():
         return {"N": 0.0, "S": 0.0, "E": 0.0, "W": 0.0}
 
     densities = {"N": 0.0, "S": 0.0, "E": 0.0, "W": 0.0}
+    emergency_lanes = []
     APPROACH_RADIUS = 500  # Expand to 500m to capture full load
 
     for vid in traci.vehicle.getIDList():
@@ -215,27 +216,27 @@ def get_traci_densities():
             if dist > APPROACH_RADIUS:
                 continue
 
-
             # Accumulated wait time = priority weight
-            wait = traci.vehicle.getAccumulatedWaitingTime(vid)
-            type_id = traci.vehicle.getTypeID(vid)
+            type_id = traci.vehicle.getTypeID(vid).lower()
             weight = (2.5 if 'bus' in type_id or 'truck' in type_id else 1.0)
-
+            
             # Map angle from junction → direction
             import math
             angle = math.degrees(math.atan2(dy, dx))
-            if 45 <= angle < 135:
-                densities["N"] += weight
-            elif -135 <= angle < -45:
-                densities["S"] += weight
-            elif -45 <= angle < 45:
-                densities["E"] += weight
-            else:
-                densities["W"] += weight
+            lane = "W"
+            if 45 <= angle < 135: lane = "N"
+            elif -135 <= angle < -45: lane = "S"
+            elif -45 <= angle < 45: lane = "E"
+            
+            densities[lane] += weight
+            
+            # Ground truth emergency detection
+            if "ambulance" in type_id:
+                emergency_lanes.append(lane)
         except:
             pass
 
-    return densities
+    return densities, list(set(emergency_lanes))
 
 def get_simulation_metrics():
     """Extract Mean Travel Time, Average Waiting Time, and Halting (Queue) Length from current step."""
@@ -318,12 +319,15 @@ def run(agent_type="heuristic"):
             densities, emergency = vision.map_to_lanes(detections, frame)
 
             # Use TraCI ground-truth density for decisions (more accurate than vision)
-            traci_densities = get_traci_densities()
+            traci_densities, traci_emergency = get_traci_densities()
             # Blend: use TraCI if it has data, fall back to vision otherwise
             decision_densities = {
                 lane: traci_densities[lane] if traci_densities[lane] > 0 else densities[lane]
                 for lane in ["N", "S", "E", "W"]
             }
+            
+            # Combine Vision and TraCI emergency detection
+            merged_emergency = list(set(emergency + traci_emergency))
 
             # Adaptive Termination: End green early if lane is empty
             is_idle = False
@@ -332,10 +336,10 @@ def run(agent_type="heuristic"):
                     is_idle = True
                     reason = "Adaptive Early Termination"
 
-            should_decide = (decision.phase_timer <= 0) or (len(emergency) > 0) or is_idle
+            should_decide = (decision.phase_timer <= 0) or (len(merged_emergency) > 0) or is_idle
             
             if should_decide:
-                phase, green, d_reason = decision.decide(decision_densities, emergency)
+                phase, green, d_reason = decision.decide(decision_densities, merged_emergency)
                 if phase:
                     # Switch phase if it's different or if we ended early due to being idle
                     if phase != decision.current_phase or is_idle:
@@ -391,7 +395,7 @@ def run(agent_type="heuristic"):
                 if awt > 0: awt_history.append(awt)
                 
                 # Record ground-truth lane densities
-                td = get_traci_densities()
+                td, _ = get_traci_densities()
                 for lane in ["N", "S", "E", "W"]:
                     density_history[lane].append(td[lane])
             
@@ -408,14 +412,14 @@ def run(agent_type="heuristic"):
     avg_mtt = np.mean(mtt_history) if mtt_history else 0.0
     avg_awt = np.mean(awt_history) if awt_history else 0.0
     avg_densities = {lane: np.mean(vals) if vals else 0.0 for lane, vals in density_history.items()}
+    total_avg_density = sum(avg_densities.values())
 
     print("\n" + "="*80)
     print("FINAL COMPARISON REPORT (Your Project vs Paper DRL)")
     print("="*80)
     print(f"Mean Travel Time (MTT):      {avg_mtt:.2f}s")
     print(f"Average Waiting Time (AWT):  {avg_awt:.2f}s")
-    for lane in ["N", "S", "E", "W"]:
-        print(f"Avg Density ({lane}):          {avg_densities[lane]:.2f}")
+    print(f"Total Avg Density:          {total_avg_density:.2f} (Total Vehicles)")
     print("="*80)
         
     return avg_mtt, avg_awt, avg_densities

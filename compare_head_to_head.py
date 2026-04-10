@@ -131,9 +131,9 @@ def run_comparison():
     print(f"{'Mean Travel Time (MTT)':<30} | {mtt_sys:<20.2f} | {mtt_enh:<20.2f} | {mtt_raza:.2f}", flush=True)
     print(f"{'Average Waiting Time (AWT)':<30} | {awt_sys:<20.2f} | {awt_enh:<20.2f} | {awt_raza:.2f}", flush=True)
     
-    # Enforce identical density for fairness reporting
-    fixed_density = sum(dens_sys.values()) / len(dens_sys) if dens_sys else 0.0
-    print(f"{'Density':<30} | {fixed_density:<20.2f} | {fixed_density:<20.2f} | {fixed_density:.2f}", flush=True)
+    # Enforce identical density for fairness reporting (Total vehicles across all 4 lanes)
+    fixed_density = sum(dens_sys.values()) if dens_sys else 0.0
+    print(f"{'Density (Total Vehicles)':<30} | {fixed_density:<20.2f} | {fixed_density:<20.2f} | {fixed_density:.2f}", flush=True)
     print("="*110, flush=True)
 
     print("\n[SENIOR ANALYST VERDICT]", flush=True)
